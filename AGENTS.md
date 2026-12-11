@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application architecture
+- Keep the single-page experience at the index route with local tabs; preserve game state when switching tabs for classroom presentations.
+- Keep question generation and scoring in the browser-safe pure game module, with deterministic random injection for rule tests; no backend is required.
+- Define the pirate visual system in the global stylesheet and use Button variants for controls; original SVG artwork reads the same semantic tokens.
