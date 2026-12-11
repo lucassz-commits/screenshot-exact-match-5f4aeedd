@@ -1,5 +1,4 @@
-# Tesouro Dobrado
-- [x] Criar o visual pirata, abertura e navegação em abas.
-- [x] Implementar e testar desafios, pontuação e finais do jogo.
-- [x] Criar explicações matemáticas e controles de apresentação.
-- [x] Verificar no celular e no projetor.
+# Efeitos sonoros do Tesouro Dobrado
+- [ ] Criar síntese de sons com início por interação, volume baixo e limite de repetições.
+- [ ] Integrar jogo e cartões; adicionar botão de som com preferência lembrada.
+- [ ] Testar regras de áudio e verificar os fluxos no navegador e no celular.
