@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Minus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { somPergaminho } from '@/lib/sons';
 const titles = ['O que é uma PG?', 'Como achar a razão', 'Termo geral', 'Soma dos termos', 'Onde a PG aparece no jogo', 'PA ou PG? A pegadinha'];
 function LessonContent({ index }: { index: number }) {
  switch(index) {
@@ -15,6 +16,6 @@ function LessonContent({ index }: { index: number }) {
 export function Lessons() {
  const [open,setOpen] = useState<number[]>([0]);
  const [current,setCurrent] = useState(0);
- const go = (n:number) => { setCurrent(n); setOpen([n]); requestAnimationFrame(()=>document.getElementById(`lesson-${n}`)?.scrollIntoView({behavior:'smooth',block:'center'})); };
- return <section className="lesson-page" aria-label="Explicações matemáticas"><div className="lesson-tools"><div><Button variant="wood" onClick={()=>setOpen(titles.map((_,i)=>i))}><ChevronsUpDown/>Abrir tudo</Button><Button variant="wood" onClick={()=>setOpen([])}><Minus/>Fechar tudo</Button></div><div><Button variant="wood" disabled={current===0} onClick={()=>go(current-1)}><ChevronLeft/>Anterior</Button><Button variant="wood" disabled={current===5} onClick={()=>go(current+1)}>Próximo<ChevronRight/></Button></div></div>{titles.map((title,i)=><article className="lesson" id={`lesson-${i}`} key={title}><Button variant="parchment" className="lesson-heading" aria-expanded={open.includes(i)} aria-controls={`content-${i}`} onClick={()=>{setCurrent(i);setOpen(open.includes(i)?[]:[i]);}}><span><span className="lesson-number">0{i+1}</span>{title}</span><ChevronDown className={open.includes(i)?'rotate-180':''}/></Button>{open.includes(i)&&<div id={`content-${i}`} className="lesson-content"><LessonContent index={i}/></div>}</article>)}</section>;
+ const go = (n:number) => { somPergaminho(); setCurrent(n); setOpen([n]); requestAnimationFrame(()=>document.getElementById(`lesson-${n}`)?.scrollIntoView({behavior:'smooth',block:'center'})); };
+ return <section className="lesson-page" aria-label="Explicações matemáticas"><div className="lesson-tools"><div><Button variant="wood" onClick={()=>{somPergaminho();setOpen(titles.map((_,i)=>i));}}><ChevronsUpDown/>Abrir tudo</Button><Button variant="wood" onClick={()=>{somPergaminho();setOpen([]);}}><Minus/>Fechar tudo</Button></div><div><Button variant="wood" disabled={current===0} onClick={()=>go(current-1)}><ChevronLeft/>Anterior</Button><Button variant="wood" disabled={current===5} onClick={()=>go(current+1)}>Próximo<ChevronRight/></Button></div></div>{titles.map((title,i)=><article className="lesson" id={`lesson-${i}`} key={title}><Button variant="parchment" className="lesson-heading" aria-expanded={open.includes(i)} aria-controls={`content-${i}`} onClick={()=>{somPergaminho();setCurrent(i);setOpen(open.includes(i)?[]:[i]);}}><span><span className="lesson-number">0{i+1}</span>{title}</span><ChevronDown className={open.includes(i)?'rotate-180':''}/></Button>{open.includes(i)&&<div id={`content-${i}`} className="lesson-content"><LessonContent index={i}/></div>}</article>)}</section>;
 }
