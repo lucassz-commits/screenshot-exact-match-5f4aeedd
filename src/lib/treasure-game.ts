@@ -29,3 +29,7 @@ export function generateQuestion(round: number, random: () => number = Math.rand
   const explanation = `Razão: q = ${formatNumber(terms[1] ?? 0)} ÷ ${formatNumber(first)} = ${formatNumber(ratio)}.${kind === 'ratio' ? '' : ` ${kind === 'next' ? 'Próximo termo' : 'Termo escondido'}: ${formatNumber(previous)} × ${formatNumber(ratio)} = ${formatNumber(answer)}.`}`;
   return { terms, ratio, kind, hidden, answer, options, explanation };
 }
+/** Tempo (em segundos) para responder cada questão: cresce com a dificuldade. */
+export const timeLimitFor = (round: number) => round <= 4 ? 20 : round <= 9 ? 25 : 30;
+/** Estourar o tempo conta como um erro. */
+export const timeoutGame = (state: GameState): GameState => answerGame(state, false);

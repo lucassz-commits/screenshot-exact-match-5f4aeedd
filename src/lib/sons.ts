@@ -29,20 +29,20 @@ export function definirSomLigado(value: boolean): void {
 export function iniciarAudio(): void {
   if (typeof window === 'undefined') return;
   unlocked = true;
-  if (!enabled) return;
   try {
     if (!context || context.state === 'closed') {
       const AudioConstructor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioConstructor) return;
       context = new AudioConstructor();
       master = context.createGain();
-      master.gain.value = 0.16;
+      master.gain.value = enabled ? 0.16 : 0;
       master.connect(context.destination);
     }
     if (context.state === 'suspended' && !resumePending) {
       resumePending = context.resume().catch(() => {}).finally(() => { resumePending = undefined; });
     }
   } catch { /* Unsupported audio must never interrupt the game. */ }
+  iniciarMusica();
 }
 function play(key: string, build: (ctx: AudioContext, output: GainNode, start: number) => void): void {
   if (!enabled || !unlocked) return;
@@ -118,3 +118,103 @@ export function somVitoria(): void {
 }
 export function somDerrota(): void { play('defeat', (ctx, output, t) => [392, 329.63, 261.63].forEach((f, i) => tone(ctx, output, t + 0.12 + i * 0.23, f, 0.28, 0.25))); }
 export function somPergaminho(): void { play('parchment', (ctx, output, t) => noise(ctx, output, t, 0.16, 1700, 0.18)); }
+
+export function somTique(): void { play('tick', (ctx, output, t) => tone(ctx, output, t, 1180, 0.05, 0.16, 'triangle')); }
+export function somTempoEsgotado(): void {
+  play('timeout', (ctx, output, t) => {
+    tone(ctx, output, t + 0.02, 330, 0.18, 0.28, 'triangle', 220);
+    tone(ctx, output, t + 0.2, 220, 0.3, 0.3, 'sine', 110);
+  });
+}
+
+/* ---------- Música de fundo: valsa de marinheiro, suave e em loop ---------- */
+const MUSIC_KEY = 'tesouro-dobrado:musica';
+const BEAT = 0.62;
+const midi = (n: number) => 440 * 2 ** ((n - 69) / 12);
+// [baixo, acorde, melodia (0 = pausa)] por compasso de 3 tempos
+const BARS: Array<[number, number[], number[]]> = [
+  [45, [57, 60, 64], [76, 0, 72]],  // Lá menor
+  [45, [57, 60, 64], [69, 72, 76]],
+  [50, [62, 65, 69], [74, 0, 77]],  // Ré menor
+  [45, [57, 60, 64], [76, 72, 69]],
+  [53, [60, 65, 69], [72, 0, 77]],  // Fá
+  [55, [59, 62, 67], [74, 0, 71]],  // Sol
+  [52, [56, 59, 64], [76, 71, 68]], // Mi
+  [45, [57, 60, 64], [69, 0, 0]],
+];
+let musicWanted = true;
+let musicGain: GainNode | undefined;
+let musicTimer: ReturnType<typeof setInterval> | undefined;
+let musicStep = 0;
+let musicNext = 0;
+let visibilityBound = false;
+
+export function carregarPreferenciaMusica(): boolean {
+  try { musicWanted = window.localStorage.getItem(MUSIC_KEY) !== 'off'; } catch { /* Storage may be blocked. */ }
+  return musicWanted;
+}
+export function definirMusicaLigada(value: boolean): void {
+  musicWanted = value;
+  try { window.localStorage.setItem(MUSIC_KEY, value ? 'on' : 'off'); } catch { /* Keep working without persistence. */ }
+  if (value) iniciarAudio(); else pararMusica();
+}
+function nota(ctx: AudioContext, out: GainNode, start: number, frequency: number, duration: number, volume: number, type: OscillatorType): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(frequency, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  osc.connect(gain); gain.connect(out);
+  osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+  osc.start(start); osc.stop(start + duration + 0.02);
+}
+function agendarMusica(): void {
+  const ctx = context;
+  const out = musicGain;
+  if (!ctx || !out) return;
+  if (musicNext < ctx.currentTime) musicNext = ctx.currentTime + 0.05;
+  while (musicNext < ctx.currentTime + 1.4) {
+    const bar = BARS[Math.floor(musicStep / 3) % BARS.length];
+    const beat = musicStep % 3;
+    if (bar) {
+      if (beat === 0) nota(ctx, out, musicNext, midi(bar[0]), BEAT * 2.6, 0.1, 'triangle');
+      else bar[1].forEach(n => nota(ctx, out, musicNext, midi(n), BEAT * 1.2, 0.03, 'sine'));
+      const melodia = bar[2][beat];
+      if (melodia) nota(ctx, out, musicNext, midi(melodia), BEAT * 1.8, 0.05, 'sine');
+    }
+    musicStep++;
+    musicNext += BEAT;
+  }
+}
+function iniciarMusica(): void {
+  if (!musicWanted || !unlocked || !context || context.state === 'closed' || musicTimer) return;
+  if (!visibilityBound && typeof document !== 'undefined') {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pararMusica(); else iniciarMusica(); });
+  }
+  if (typeof document !== 'undefined' && document.hidden) return;
+  const gain = context.createGain();
+  gain.gain.setValueAtTime(0.0001, context.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.9, context.currentTime + 1.5);
+  gain.connect(context.destination);
+  musicGain = gain;
+  musicStep = 0;
+  musicNext = context.currentTime + 0.15;
+  agendarMusica();
+  musicTimer = setInterval(agendarMusica, 300);
+}
+function pararMusica(): void {
+  if (musicTimer) { clearInterval(musicTimer); musicTimer = undefined; }
+  const gain = musicGain;
+  const ctx = context;
+  musicGain = undefined;
+  if (!gain || !ctx) return;
+  try {
+    gain.gain.cancelScheduledValues(ctx.currentTime);
+    gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.3);
+  } catch { /* Already stopped. */ }
+  setTimeout(() => { try { gain.disconnect(); } catch { /* Already disconnected. */ } }, 1800);
+}

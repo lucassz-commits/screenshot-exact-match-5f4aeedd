@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerGame, bankGame, generateQuestion, GOAL, initialGame, INITIAL_LIVES, rewardFor } from './treasure-game';
+import { answerGame, bankGame, generateQuestion, GOAL, initialGame, INITIAL_LIVES, rewardFor, timeLimitFor, timeoutGame } from './treasure-game';
 describe('Treasure rules',()=>{
  it('starts with zero bank, pot, streak and three lives',()=>{expect(initialGame).toMatchObject({bank:0,pot:0,streak:0,lives:3});expect(INITIAL_LIVES).toBe(3);});
  it('doubles consecutive rewards: 1, 2, 4, 8, 16',()=>{expect([0,1,2,3,4].map(rewardFor)).toEqual([1,2,4,8,16]);});
@@ -13,4 +13,6 @@ describe('Treasure rules',()=>{
  it('rounds 5 through 9 use the specified positive ratios and first terms 1 to 4',()=>{for(let round=5;round<=9;round++)for(let i=0;i<100;i++){const q=generateQuestion(round);expect([2,3,4,5,10]).toContain(q.ratio);expect([1,2,3,4]).toContain(q.terms[0]);}});
  it('round 10 enables negative and fractional ratios and integer fractional terms',()=>{const ratios=new Set<number>();for(let i=0;i<1000;i++){const q=generateQuestion(10);ratios.add(q.ratio);if(q.ratio===0.5){expect([16,32,48,64,80]).toContain(q.terms[0]);expect(q.terms.every(Number.isInteger)).toBe(true);}}expect([...ratios].sort()).toEqual([-2,-3,0.5,10,2,3,4,5].sort());});
  it('each question has exactly one correct and two distinct wrong options',()=>{for(let round=1;round<=30;round++)for(let i=0;i<30;i++){const q=generateQuestion(round);expect(q.options).toHaveLength(3);expect(new Set(q.options).size).toBe(3);expect(q.options.filter(n=>n===q.answer)).toHaveLength(1);expect(q.terms).toHaveLength(5);expect(q.answer).toBe(q.kind==='ratio'?q.ratio:q.terms[q.hidden??0]);}});
+ it('time limit grows with difficulty: 20s, 25s, 30s',()=>{expect([1,4,5,9,10,20].map(timeLimitFor)).toEqual([20,20,25,25,30,30]);});
+ it('running out of time counts as an error: loses a life and the unbanked pot',()=>{expect(timeoutGame({...initialGame,bank:31,pot:7,streak:3})).toMatchObject({bank:31,pot:0,streak:0,lives:2});});
 });
