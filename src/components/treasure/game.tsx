@@ -1,85 +1,104 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Heart, LockKeyhole, RotateCcw, ShieldCheck, Sparkles, Timer, Trophy } from 'lucide-react';
+import { ArrowRight, Flame, RotateCcw, Timer, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { answerGame, bankGame, formatNumber, generateQuestion, GOAL, initialGame, rewardFor, tierIndexFor, tierName, timeLimitFor, timeoutGame, type GameState, type Question } from '@/lib/treasure-game';
-import { formatarTempo, limparNick, lerRanking, NICK_MAX, salvarResultado } from '@/lib/ranking';
-import { somAcerto, somClique, somDerrota, somErro, somGuardar, somInicio, somPerderVida, somTempoEsgotado, somTique, somVitoria } from '@/lib/sons';
+import { answerSession, DEFAULT_DIFFICULTY, DEFAULT_DURATION, DIFFICULTIES, diffLabel, DURATIONS, formatNumber, generateQuestion, initialSession, PENALTY_SECONDS, rewardFor, type Difficulty, type Duration, type Question, type Session } from '@/lib/treasure-game';
+import { lerVistas, registrarVista } from '@/lib/perguntas-vistas';
+import { filtrarRanking, limparNick, lerRanking, NICK_MAX, salvarResultado, type RankingEntry } from '@/lib/ranking';
+import { somAcerto, somClique, somErro, somInicio, somTempoEsgotado, somTique, somVitoria } from '@/lib/sons';
 import { Chest, Coin, Compass } from './art';
 
-type Stats = { correct: number; answered: number; timeMs: number };
-const noStats: Stats = { correct: 0, answered: 0, timeMs: 0 };
+type Phase = 'setup' | 'playing' | 'done';
+type Modalidade = { dificuldade: Difficulty; duracao: Duration };
 
-/** `active` pausa o cronômetro quando a aba do jogo não está visível. */
-export function Game({ active = true, onVerRanking }: { active?: boolean; onVerRanking?: () => void }) {
- const [phase,setPhase] = useState<'nick'|'playing'>('nick');
+/** `active` pausa o relógio quando a aba do jogo não está visível. */
+export function Game({ active = true, onVerRanking }: { active?: boolean; onVerRanking?: (m: Modalidade) => void }) {
+ const [phase,setPhase] = useState<Phase>('setup');
  const [nick,setNick] = useState('');
- const [state,setState] = useState<GameState>({...initialGame});
- const [stats,setStats] = useState<Stats>(noStats);
- const [place,setPlace] = useState<number|null>(null);
+ const [difficulty,setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+ const [duration,setDuration] = useState<Duration>(DEFAULT_DURATION);
+ const [session,setSession] = useState<Session>(initialSession);
  const [question,setQuestion] = useState<Question|null>(null);
  const [selected,setSelected] = useState<number|null>(null);
- const [timedOut,setTimedOut] = useState(false);
- const [limit,setLimit] = useState(timeLimitFor(0));
- const [notice,setNotice] = useState('');
- const [timeLeft,setTimeLeft] = useState(timeLimitFor(0)*1000);
+ const [timeLeft,setTimeLeft] = useState(DEFAULT_DURATION*1000);
+ const [gain,setGain] = useState<{ok:boolean;text:string}|null>(null);
+ const [place,setPlace] = useState<number|null>(null);
+ const [record,setRecord] = useState<RankingEntry|undefined>();
+ const [taken,setTaken] = useState(false);
  const [shake,setShake] = useState(false);
- const remaining = useRef(timeLimitFor(0)*1000);
- const onTimeout = useRef<() => void>(() => {});
- const won = state.bank >= GOAL;
- const lost = state.lives === 0;
- const finished = won || lost;
+ const remaining = useRef(DEFAULT_DURATION*1000);
+ const sessionRef = useRef<Session>(initialSession);
+ const phaseRef = useRef<Phase>('setup');
+ const locked = useRef(false);
+ const saved = useRef(false);
+ const advance = useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+ const finishRef = useRef<() => void>(() => {});
  const playing = phase === 'playing';
- const answered = selected !== null || timedOut;
- const correct = selected !== null && selected === question?.answer;
- const secs = Math.ceil(timeLeft/1000);
  const cleanNick = limparNick(nick);
- const nickTaken = cleanNick !== '' && phase === 'nick' && lerRanking().some(e => e.nick.toLowerCase() === cleanNick.toLowerCase());
- const resetTimer = (seconds:number) => { setLimit(seconds); remaining.current = seconds*1000; setTimeLeft(remaining.current); };
- const punish = (ns:GameState) => { setShake(true); setTimeout(()=>setShake(false),450); somPerderVida(); if(ns.lives===0) setTimeout(somDerrota,600); };
- const finish = (ns:GameState, st:Stats, venceu:boolean) => {
-  const r = salvarResultado({ nick: cleanNick, acertos: st.correct, tempoMs: st.timeMs, perguntas: st.answered, moedas: ns.bank, venceu });
+ const secs = Math.ceil(timeLeft/1000);
+ const goPhase = (p:Phase) => { phaseRef.current = p; setPhase(p); };
+
+ useEffect(()=>{ if(phase==='playing') return; setRecord(filtrarRanking(lerRanking(),difficulty,duration)[0]); },[phase,difficulty,duration]);
+ useEffect(()=>{ setTaken(phase==='setup' && cleanNick!=='' && lerRanking().some(e=>e.nick.toLowerCase()===cleanNick.toLowerCase())); },[phase,cleanNick]);
+ useEffect(()=>()=>{ clearTimeout(advance.current); },[]);
+
+ const nextQuestion = () => {
+  const q = generateQuestion(difficulty, Math.random, new Set(lerVistas(difficulty)));
+  registrarVista(difficulty, q.signature);
+  setQuestion(q); setSelected(null); locked.current = false;
+ };
+ finishRef.current = () => {
+  if(saved.current) return;
+  saved.current = true;
+  clearTimeout(advance.current);
+  goPhase('done');
+  const s = sessionRef.current;
+  const r = salvarResultado({ nick: cleanNick, pontos: s.score, acertos: s.correct, erros: s.wrong, melhorSequencia: s.bestStreak, dificuldade: difficulty, duracao: duration });
   setPlace(r.posicao);
+  somTempoEsgotado();
+  if(r.posicao<=3 && s.score>0) setTimeout(somVitoria,800);
  };
  const start = (e: React.FormEvent) => {
   e.preventDefault();
   if(cleanNick==='') return;
   somInicio();
-  setState({...initialGame}); setStats(noStats); setPlace(null);
-  setQuestion(generateQuestion(1)); setSelected(null); setTimedOut(false); setNotice(''); resetTimer(timeLimitFor(0));
-  setPhase('playing');
+  remaining.current = duration*1000; setTimeLeft(remaining.current);
+  sessionRef.current = initialSession; setSession(initialSession);
+  saved.current = false; setGain(null); setPlace(null);
+  nextQuestion();
+  goPhase('playing');
  };
- const newMatch = () => { somClique(); setNick(''); setPhase('nick'); };
+ const newMatch = () => { somClique(); setNick(''); goPhase('setup'); };
  const respond = (value:number) => {
-  if(answered || finished || !question || !playing) return;
+  if(phaseRef.current!=='playing' || locked.current || !question) return;
+  locked.current = true;
   const ok = value === question.answer;
-  const ns = answerGame(state,ok);
-  const spent = Math.min(limit*1000, limit*1000 - remaining.current);
-  const st = { correct: stats.correct + (ok?1:0), answered: stats.answered + 1, timeMs: stats.timeMs + spent };
-  setSelected(value); setState(ns); setStats(st);
-  if(ok) somAcerto(ns.streak); else { somErro(); punish(ns); }
-  if(ns.lives===0) finish(ns,st,false);
- };
- onTimeout.current = () => {
-  if(answered || finished || !question || !playing) return;
-  const ns = timeoutGame(state);
-  const st = { correct: stats.correct, answered: stats.answered + 1, timeMs: stats.timeMs + limit*1000 };
-  setTimedOut(true); setState(ns); setStats(st);
-  somTempoEsgotado(); punish(ns);
-  if(ns.lives===0) finish(ns,st,false);
+  const prize = rewardFor(sessionRef.current.streak);
+  const ns = answerSession(sessionRef.current, ok);
+  sessionRef.current = ns; setSession(ns); setSelected(value);
+  if(ok){ somAcerto(ns.streak); setGain({ok:true,text:`+${formatNumber(prize)} moedas`}); }
+  else {
+   somErro();
+   remaining.current = Math.max(0, remaining.current - PENALTY_SECONDS*1000); setTimeLeft(remaining.current);
+   setGain({ok:false,text:`−${PENALTY_SECONDS} segundos`});
+   setShake(true); setTimeout(()=>setShake(false),450);
+   if(remaining.current===0){ finishRef.current(); return; }
+  }
+  advance.current = setTimeout(()=>{ if(phaseRef.current==='playing') nextQuestion(); }, ok ? 350 : 800);
  };
  useEffect(()=>{
-  if(!playing || !question || answered || finished || !active) return;
+  if(!playing || !active) return;
   const id = setInterval(()=>{
    const before = remaining.current;
    remaining.current = Math.max(0,before-100);
    setTimeLeft(remaining.current);
    if(remaining.current>0 && remaining.current<=5000 && Math.ceil(before/1000)!==Math.ceil(remaining.current/1000)) somTique();
-   if(remaining.current===0){ clearInterval(id); onTimeout.current(); }
+   if(remaining.current===0){ clearInterval(id); finishRef.current(); }
   },100);
   return ()=>clearInterval(id);
- },[playing,question,answered,finished,active]);
- const bank = () => { const ns = bankGame(state); if(ns===state) return; setState(ns); if(ns.bank>=GOAL){ somVitoria(); finish(ns,stats,true); } else { somGuardar(); if(tierIndexFor(ns.bank)>tierIndexFor(state.bank)) setNotice(`⚡ ${tierName(ns.bank)}! A partir da próxima pergunta, só ${timeLimitFor(ns.bank)} segundos para responder.`); } };
- const next = () => { somClique(); const round=state.round+1; setState(s=>({...s,round})); setQuestion(generateQuestion(round)); setSelected(null); setTimedOut(false); setNotice(''); resetTimer(timeLimitFor(state.bank)); };
- const verRanking = () => { somClique(); onVerRanking?.(); };
- return <div className={`game-layout ${shake?'shake':''}`}><div className="barrel-zone"><Compass className="decor-compass"/><Coin className="decor-coin"/><Coin className="decor-coin second"/><section className={`barrel ${playing && answered && !finished?'answered':''}`} aria-label="Tabuleiro do jogo">{!playing?<form className="nick-screen" onSubmit={start}><Chest open={false} className="chest"/><h2>Quem vai navegar?</h2><label htmlFor="nick" className="nick-label">Digite o apelido do pirata</label><input id="nick" className="nick-input" value={nick} maxLength={NICK_MAX} autoComplete="off" autoCapitalize="words" placeholder="Ex.: Capitão Jack" onChange={e=>setNick(e.target.value)}/>{nickTaken&&<p className="nick-warning">Esse apelido já está no ranking. Use outro para não confundir os jogadores.</p>}<p className="nick-hint">A cada partida, um novo apelido. Mais acertos e menos tempo sobem no ranking!</p><Button variant="gold" type="submit" disabled={cleanNick===''}>Começar<ArrowRight/></Button></form>:finished?<div className="final-screen" role="status"><Chest open={won} className="chest"/>{won&&<div className="flying-coins"><Coin className="coin"/><Coin className="coin"/><Coin className="coin"/></div>}<h2>{won?'Você encontrou o Tesouro Dobrado!':'O navio afundou…'}</h2><p>{won?`Uma aventura digna de um capitão, ${cleanNick}!`:`Tente de novo, ${cleanNick}. Uma nova aventura espera!`}</p><div className="final-total">{formatNumber(state.bank)} moedas no cofre</div><div className="final-stats"><span><strong>{stats.correct}</strong> acertos</span><span><strong>{formatarTempo(stats.timeMs)}</strong> de tempo</span>{place!==null&&<span><strong>{place}º</strong> no ranking</span>}</div><div className="final-formula">Com n acertos seguidos você junta <strong>2ⁿ − 1 moedas</strong> (a soma da PG).</div><div className="final-actions"><Button variant="gold" onClick={newMatch}><RotateCcw/>Nova partida</Button><Button variant="wood" onClick={verRanking}><Trophy/>Ver ranking</Button></div></div>:<><div className="round-label">⚓ {cleanNick} · Rodada {String(state.round).padStart(2,'0')} · {tierName(state.bank)} · {limit}s</div><div className={`timer ${secs<=5 && !answered?'urgent':''}`} role="timer" aria-label={`Tempo restante: ${secs} segundos`}><Timer size={16}/><div className="timer-track"><div className="timer-fill" style={{width:`${Math.max(0,Math.min(100,timeLeft/(limit*1000)*100))}%`}}/></div><span>{secs}s</span></div>{notice&&<p className="speed-notice" role="status">{notice}</p>}<h2>{question?.kind==='hidden'?'Qual termo está escondido?':question?.kind==='ratio'?'Qual é a razão desta PG?':'Qual é o próximo termo da PG?'}</h2><div className="term-row">{question ? question.terms.slice(0,question.kind==='ratio'?4:5).map((term,i)=><div key={i} className={`term ${i===question.hidden?'hidden-term':''}`}><span>{i===question.hidden?'?':formatNumber(term)}</span></div>):[3,6,12,24].map(n=><div className="term" key={n}>{n}</div>)}</div><p className="choice-label">{!answered?'Escolha a resposta e conquiste suas moedas':timedOut?'O tempo acabou! O mapa revelou a resposta.':'O mapa revelou a resposta!'}</p><div className="answer-row">{question?.options.map((value,i)=><Button key={value} variant="answer" disabled={answered} data-result={answered?(value===question.answer?'correct':value===selected?'wrong':undefined):undefined} aria-label={`Resposta ${formatNumber(value)}`} onClick={()=>respond(value)}><span className="answer-letter">{['A','B','C'][i]}</span>{formatNumber(value)}</Button>)}</div>{!answered?<p className="barrel-note"><Sparkles size={13}/>Cada acerto é um passo mais perto do tesouro.</p>:<div className={`feedback ${correct?'':'wrong'}`} role="status"><strong>{correct?`Muito bem! +${formatNumber(rewardFor(state.streak-1))} moedas`:timedOut?'Tempo esgotado! Você perdeu uma vida.':'Arrr! Você perdeu uma vida.'}</strong><p>{question?.explanation}</p><p>{correct?'O prêmio dobra: é uma PG de razão 2.':'O tesouro na mão foi perdido. O cofre continua seguro.'}</p><Button variant="gold" onClick={next}>Continuar<ArrowRight/></Button></div>}</>}</section></div><aside className="side-panel" aria-label="Seu tesouro"><div className="bank-plaque"><div className="small-label">Seu cofre</div><div className="bank-total"><Coin className="coin"/><span>{formatNumber(state.bank)}</span></div><p className="goal-label">de {GOAL} moedas para vencer</p><div className="progress-track" role="progressbar" aria-label="Meta de moedas" aria-valuenow={state.bank} aria-valuemin={0} aria-valuemax={GOAL}><div className="progress-fill" style={{width:`${Math.min(100,state.bank/GOAL*100)}%`}}/></div><div className="lives-row"><span>Vidas a bordo</span><div className="hearts" aria-label={`${state.lives} vidas restantes`}>{[0,1,2].map(i=><Heart key={i} size={21} fill="currentColor" className={i>=state.lives?'heart-empty':''}/>)}</div></div><div className="stats-row"><span>Acertos <strong>{stats.correct}</strong></span><span>Tempo <strong>{formatarTempo(stats.timeMs)}</strong></span></div></div><div className="pot-zone"><div className="small-label">Tesouro na mão</div><Chest className="chest" open={state.pot>0}/>{correct&&answered&&!finished&&<div className="flying-coins" key={state.streak}><Coin className="coin"/><Coin className="coin"/><Coin className="coin"/></div>}<div className="pot-value" aria-live="polite">{formatNumber(state.pot)} <span className="text-base">moedas</span></div><div className="next-prize">Próximo prêmio <strong>+{formatNumber(rewardFor(state.streak))}</strong></div><Button variant="gold" className="bank-button" disabled={!playing||state.pot===0||finished} onClick={bank}><LockKeyhole/>Guardar no cofre</Button><p className="safety-note"><ShieldCheck className="inline mr-1" size={11}/>O que está no cofre é seu. Sem riscos!</p></div></aside></div>;
+ },[playing,active]);
+ const verRanking = () => { somClique(); onVerRanking?.({dificuldade:difficulty,duracao:duration}); };
+ const podium = place!==null && place<=3 && session.score>0;
+ const title = question?.kind==='ratio' ? 'Qual é a razão desta PG?' : question?.kind==='next' ? 'Qual é o próximo termo da PG?' : question?.kind==='first' ? 'Qual é o primeiro termo da PG?' : 'Qual termo está escondido?';
+
+ return <div className={`game-layout ${shake?'shake':''}`}><div className="barrel-zone"><Compass className="decor-compass"/><Coin className="decor-coin"/><Coin className="decor-coin second"/><section className={`barrel ${playing && selected!==null?'answered':''}`} aria-label="Tabuleiro do jogo">{phase==='setup'?<form className="nick-screen" onSubmit={start}><Chest open={false} className="chest"/><h2>Quem vai navegar?</h2><label htmlFor="nick" className="nick-label">Digite o apelido do pirata</label><input id="nick" className="nick-input" value={nick} maxLength={NICK_MAX} autoComplete="off" autoCapitalize="words" placeholder="Ex.: Capitão Jack" onChange={e=>setNick(e.target.value)}/>{taken&&<p className="nick-warning">Esse apelido já está no ranking. Use outro para não confundir os jogadores.</p>}<div className="setup-label" id="lbl-dif">Dificuldade</div><div className="opt-group" role="group" aria-labelledby="lbl-dif">{DIFFICULTIES.map(d=><button type="button" key={d.id} className="opt-chip" aria-pressed={difficulty===d.id} onClick={()=>{somClique();setDifficulty(d.id);}}>{d.label}<small>{d.hint}</small></button>)}</div><div className="setup-label" id="lbl-time">Tempo da partida</div><div className="opt-group" role="group" aria-labelledby="lbl-time">{DURATIONS.map(t=><button type="button" key={t} className="opt-chip" aria-pressed={duration===t} onClick={()=>{somClique();setDuration(t);}}>{t} segundos</button>)}</div>{record&&<p className="record-line">🏆 Recorde: <strong>{record.nick}</strong> com {formatNumber(record.pontos)} moedas</p>}<p className="nick-hint">Junte o máximo de moedas antes do tempo acabar. A cada partida, um novo apelido!</p><Button variant="gold" type="submit" disabled={cleanNick===''}>Começar<ArrowRight/></Button></form>:phase==='done'?<div className="final-screen" role="status"><Chest open={podium} className="chest"/>{podium&&<div className="flying-coins"><Coin className="coin"/><Coin className="coin"/><Coin className="coin"/></div>}<h2>Tempo esgotado!</h2><p>{cleanNick}, você juntou</p><div className="final-total">{formatNumber(session.score)} moedas</div><div className="final-stats"><span><strong>{session.correct}</strong> acertos</span><span><strong>{session.wrong}</strong> erros</span><span><strong>{session.bestStreak}</strong> maior sequência</span></div>{place!==null&&<p className="final-place">{place===1?'🏆 Novo recorde! ':''}{place}º lugar no ranking {diffLabel(difficulty)} · {duration}s</p>}<div className="final-actions"><Button variant="gold" onClick={newMatch}><RotateCcw/>Nova partida</Button><Button variant="wood" onClick={verRanking}><Trophy/>Ver ranking</Button></div></div>:<><div className="round-label">⚓ {cleanNick} · {diffLabel(difficulty)} · {duration}s</div><div className={`timer ${secs<=5?'urgent':''}`} role="timer" aria-label={`Tempo restante: ${secs} segundos`}><Timer size={16}/><div className="timer-track"><div className="timer-fill" style={{width:`${Math.max(0,Math.min(100,timeLeft/(duration*1000)*100))}%`}}/></div><span>{secs}s</span></div><h2>{title}</h2><div className="term-row">{question?.terms.slice(0,question.kind==='ratio'?4:5).map((term,i)=><div key={i} className={`term ${i===question.hidden?'hidden-term':''}`}><span>{i===question.hidden?'?':formatNumber(term)}</span></div>)}</div><div className="answer-row">{question?.options.map((value,i)=><Button key={`${question.signature}-${value}`} variant="answer" disabled={selected!==null} data-result={selected!==null?(value===question.answer?'correct':value===selected?'wrong':undefined):undefined} aria-label={`Resposta ${formatNumber(value)}`} onClick={()=>respond(value)}><span className="answer-letter">{['A','B','C'][i]}</span>{formatNumber(value)}</Button>)}</div><p className={`quick-feedback ${selected!==null&&gain?(gain.ok?'ok':'bad'):''}`} aria-live="polite">{selected!==null&&gain?gain.text:'\u00A0'}</p></>}</section></div><aside className="side-panel" aria-label="Seu tesouro"><div className="bank-plaque"><div className="small-label">Suas moedas</div><div className="bank-total"><Coin className="coin"/><span>{formatNumber(session.score)}</span></div><p className="goal-label">em {duration} segundos · {diffLabel(difficulty)}</p><div className="stats-row"><span>Acertos <strong>{session.correct}</strong></span><span>Erros <strong>{session.wrong}</strong></span></div></div><div className="pot-zone"><div className="small-label">Sequência de acertos</div><Chest className="chest" open={session.streak>0}/>{playing&&selected!==null&&gain?.ok&&<div className="flying-coins" key={session.correct}><Coin className="coin"/><Coin className="coin"/><Coin className="coin"/></div>}<div className="pot-value" aria-live="polite"><Flame className="inline" size={22}/> {session.streak} <span className="text-base">seguidos</span></div><div className="next-prize">Próximo prêmio <strong>+{formatNumber(rewardFor(session.streak))}</strong></div><p className="safety-note">Errou? A sequência volta ao 1 e você perde {PENALTY_SECONDS} s.</p></div></aside></div>;
 }
