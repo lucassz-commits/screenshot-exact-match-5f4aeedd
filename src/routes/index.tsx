@@ -16,7 +16,7 @@ const rules = [
  {icon:Coins,title:'2. Dobre seu prêmio',text:'Cada acerto seguido dobra o prêmio: 1, 2, 4, 8, 16… Quanto mais longe, maior o tesouro!'},
  {icon:LockKeyhole,title:'3. Guarde com segurança',text:'Toque em “Guardar no cofre” para proteger suas moedas. O próximo prêmio recomeça em 1.'},
  {icon:Heart,title:'4. Cuidado com os erros',text:'Errou? Perde 1 vida e todo o tesouro que ainda não guardou. As moedas do cofre ficam seguras.'},
- {icon:Trophy,title:'5. Conquiste o tesouro',text:'Chegue a 500 moedas no cofre para vencer. Você começa com 3 vidas; se elas acabarem, perdeu.'},
+ {icon:Trophy,title:'5. Conquiste o tesouro',text:'Chegue a 500 moedas no cofre para vencer. Mas atenção: quanto mais perto da meta, menos tempo você tem para responder! Você começa com 3 vidas; se elas acabarem, perdeu.'},
  {icon:Skull,title:'Uma dica de capitão',text:'PG é multiplicar, não somar! Confira a razão entre os termos para não cair nas pegadinhas.'},
 ];
 function Index(){
