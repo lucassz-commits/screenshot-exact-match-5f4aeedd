@@ -29,7 +29,16 @@ export function generateQuestion(round: number, random: () => number = Math.rand
   const explanation = `Razão: q = ${formatNumber(terms[1] ?? 0)} ÷ ${formatNumber(first)} = ${formatNumber(ratio)}.${kind === 'ratio' ? '' : ` ${kind === 'next' ? 'Próximo termo' : 'Termo escondido'}: ${formatNumber(previous)} × ${formatNumber(ratio)} = ${formatNumber(answer)}.`}`;
   return { terms, ratio, kind, hidden, answer, options, explanation };
 }
-/** Tempo (em segundos) para responder cada questão: cresce com a dificuldade. */
-export const timeLimitFor = (round: number) => round <= 4 ? 20 : round <= 9 ? 25 : 30;
+/** Tempo (em segundos) por pergunta: quanto mais moedas no cofre, mais rápido o cronômetro. */
+export const TIERS = [
+  { from: 0, seconds: 25, name: 'Águas tranquilas' },
+  { from: 100, seconds: 20, name: 'Mar aberto' },
+  { from: 200, seconds: 16, name: 'Ventania' },
+  { from: 300, seconds: 13, name: 'Tempestade' },
+  { from: 400, seconds: 10, name: 'Olho do furacão' },
+] as const;
+export const tierIndexFor = (bank: number) => TIERS.reduce((found, tier, i) => (bank >= tier.from ? i : found), 0);
+export const timeLimitFor = (bank: number): number => TIERS[tierIndexFor(bank)]?.seconds ?? 25;
+export const tierName = (bank: number): string => TIERS[tierIndexFor(bank)]?.name ?? 'Águas tranquilas';
 /** Estourar o tempo conta como um erro. */
 export const timeoutGame = (state: GameState): GameState => answerGame(state, false);
