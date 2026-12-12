@@ -1,18 +1,89 @@
 import { describe, expect, it } from 'vitest';
-import { answerGame, bankGame, generateQuestion, GOAL, initialGame, INITIAL_LIVES, rewardFor, timeLimitFor, timeoutGame } from './treasure-game';
-describe('Treasure rules',()=>{
- it('starts with zero bank, pot, streak and three lives',()=>{expect(initialGame).toMatchObject({bank:0,pot:0,streak:0,lives:3});expect(INITIAL_LIVES).toBe(3);});
- it('doubles consecutive rewards: 1, 2, 4, 8, 16',()=>{expect([0,1,2,3,4].map(rewardFor)).toEqual([1,2,4,8,16]);});
- it('nine correct answers accumulate 511 coins',()=>{let state={...initialGame};for(let i=0;i<9;i++)state=answerGame(state,true);expect(state.pot).toBe(511);expect(state.streak).toBe(9);});
- it('banking transfers all treasure and resets rewards',()=>{expect(bankGame({...initialGame,bank:10,pot:31,streak:5})).toMatchObject({bank:41,pot:0,streak:0,lives:3});});
- it('empty banking does not change state',()=>{expect(bankGame(initialGame)).toBe(initialGame);});
- it('an error removes one life and unbanked coins, preserving the bank',()=>{expect(answerGame({...initialGame,bank:31,pot:7,streak:3},false)).toMatchObject({bank:31,pot:0,streak:0,lives:2});});
- it('three errors end with zero lives',()=>{let state={...initialGame};for(let i=0;i<3;i++)state=answerGame(state,false);expect(state.lives).toBe(0);});
- it('victory requires 500 banked coins, not unbanked coins',()=>{expect(GOAL).toBe(500);expect({...initialGame,pot:511}.bank>=GOAL).toBe(false);expect(bankGame({...initialGame,pot:511}).bank>=GOAL).toBe(true);expect(bankGame({...initialGame,pot:499}).bank>=GOAL).toBe(false);});
- it('rounds 1 through 4 only use ratio 2 and next-term questions, first term 1 to 5',()=>{for(let round=1;round<=4;round++){for(const rng of [()=>0,()=>0.999]){const q=generateQuestion(round,rng);expect(q.ratio).toBe(2);expect(q.kind).toBe('next');expect(q.hidden).toBe(4);expect(q.terms[0]).toBe(rng()===0?1:5);}}});
- it('rounds 5 through 9 use the specified positive ratios and first terms 1 to 4',()=>{for(let round=5;round<=9;round++)for(let i=0;i<100;i++){const q=generateQuestion(round);expect([2,3,4,5,10]).toContain(q.ratio);expect([1,2,3,4]).toContain(q.terms[0]);}});
- it('round 10 enables negative and fractional ratios and integer fractional terms',()=>{const ratios=new Set<number>();for(let i=0;i<1000;i++){const q=generateQuestion(10);ratios.add(q.ratio);if(q.ratio===0.5){expect([16,32,48,64,80]).toContain(q.terms[0]);expect(q.terms.every(Number.isInteger)).toBe(true);}}expect([...ratios].sort()).toEqual([-2,-3,0.5,10,2,3,4,5].sort());});
- it('each question has exactly one correct and two distinct wrong options',()=>{for(let round=1;round<=30;round++)for(let i=0;i<30;i++){const q=generateQuestion(round);expect(q.options).toHaveLength(3);expect(new Set(q.options).size).toBe(3);expect(q.options.filter(n=>n===q.answer)).toHaveLength(1);expect(q.terms).toHaveLength(5);expect(q.answer).toBe(q.kind==='ratio'?q.ratio:q.terms[q.hidden??0]);}});
- it('time limit shrinks as the vault gets closer to 500 coins',()=>{expect([0,99,100,199,200,299,300,399,400,500].map(timeLimitFor)).toEqual([25,25,20,20,16,16,13,13,10,10]);});
- it('running out of time counts as an error: loses a life and the unbanked pot',()=>{expect(timeoutGame({...initialGame,bank:31,pot:7,streak:3})).toMatchObject({bank:31,pot:0,streak:0,lives:2});});
+import { answerSession, DIFFICULTIES, formatNumber, generateQuestion, initialSession, MAX_REWARD, poolSize, rewardFor, type Difficulty } from './treasure-game';
+
+const seeded = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const ids: Difficulty[] = ['facil', 'medio', 'dificil'];
+
+describe('Recompensas e sessão', () => {
+  it('o prêmio dobra a cada acerto seguido até o teto de 32', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 9].map(rewardFor)).toEqual([1, 2, 4, 8, 16, 32, 32, 32]);
+    expect(MAX_REWARD).toBe(32);
+  });
+  it('acertar soma o prêmio e aumenta a sequência', () => {
+    let s = initialSession;
+    for (let i = 0; i < 4; i++) s = answerSession(s, true);
+    expect(s).toMatchObject({ score: 15, streak: 4, bestStreak: 4, correct: 4, wrong: 0 });
+  });
+  it('errar zera a sequência, mas mantém as moedas e a melhor sequência', () => {
+    let s = initialSession;
+    for (let i = 0; i < 3; i++) s = answerSession(s, true);
+    s = answerSession(s, false);
+    expect(s).toMatchObject({ score: 7, streak: 0, bestStreak: 3, correct: 3, wrong: 1 });
+    expect(answerSession(s, true).score).toBe(8);
+  });
+  it('formata frações e números grandes', () => {
+    expect(formatNumber(0.5)).toBe('1/2');
+    expect(formatNumber(1 / 3)).toBe('1/3');
+    expect(formatNumber(-1 / 4)).toBe('-1/4');
+    expect(formatNumber(1.5)).toBe('3/2');
+    expect(formatNumber(1536)).toBe((1536).toLocaleString('pt-BR'));
+  });
+});
+
+describe('Perguntas', () => {
+  it('cada dificuldade tem centenas de perguntas diferentes', () => {
+    expect(poolSize('facil')).toBeGreaterThanOrEqual(200);
+    expect(poolSize('medio')).toBeGreaterThanOrEqual(400);
+    expect(poolSize('dificil')).toBeGreaterThanOrEqual(400);
+  });
+  for (const d of ids) {
+    it(`${d}: sempre 3 alternativas distintas, com a resposta certa dentro, e termos inteiros`, () => {
+      const rnd = seeded(7);
+      for (let i = 0; i < 1500; i++) {
+        const q = generateQuestion(d, rnd);
+        expect(q.options).toHaveLength(3);
+        expect(new Set(q.options.map(n => Math.round(n * 1e6))).size).toBe(3);
+        expect(q.options).toContain(q.answer);
+        expect(q.terms.every(Number.isInteger)).toBe(true);
+        expect(q.options.every(Number.isFinite)).toBe(true);
+        if (q.hidden !== null) {
+          expect(q.answer).toBe(q.terms[q.hidden]);
+          expect(q.options.every(Number.isInteger)).toBe(true);
+          expect(q.options.filter(o => q.terms.some((t, idx) => idx !== q.hidden && t === o))).toHaveLength(0);
+        } else {
+          expect(q.answer).toBe(q.ratio);
+          expect(q.terms[1]).toBe(Math.round((q.terms[0] as number) * q.ratio * 1e6) / 1e6);
+        }
+      }
+    });
+  }
+  it('as razões respeitam a dificuldade', () => {
+    const rnd = seeded(11);
+    const ratios = (d: Difficulty) => new Set(Array.from({ length: 800 }, () => generateQuestion(d, rnd).ratio));
+    expect([...ratios('facil')].sort()).toEqual([2, 3, 4]);
+    expect([...ratios('medio')].every(q => Number.isInteger(q) && q >= -2 && q <= 10)).toBe(true);
+    expect([...ratios('dificil')].some(q => q > 0 && q < 1)).toBe(true);
+    expect([...ratios('dificil')].some(q => q < 0)).toBe(true);
+  });
+  it('evita perguntas já vistas enquanto houver outras', () => {
+    const rnd = seeded(3);
+    const vistas = new Set<string>();
+    let repetidas = 0;
+    for (let i = 0; i < 100; i++) {
+      const q = generateQuestion('facil', rnd, vistas);
+      if (vistas.has(q.signature)) repetidas++;
+      vistas.add(q.signature);
+    }
+    expect(repetidas).toBe(0);
+  });
+  it('a ordem das alternativas muda de pergunta para pergunta', () => {
+    const rnd = seeded(5);
+    const posicoes = new Set(Array.from({ length: 200 }, () => { const q = generateQuestion('facil', rnd); return q.options.indexOf(q.answer); }));
+    expect(posicoes.size).toBe(3);
+  });
+  it('partidas diferentes começam com perguntas diferentes', () => {
+    const primeiras = new Set(Array.from({ length: 30 }, (_, i) => generateQuestion('medio', seeded(i * 101 + 1)).signature));
+    expect(primeiras.size).toBeGreaterThan(15);
+  });
+  it('existem as três dificuldades', () => { expect(DIFFICULTIES.map(d => d.id)).toEqual(ids); });
 });
